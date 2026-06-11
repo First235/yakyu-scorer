@@ -538,7 +538,7 @@ const store = {
         }catch(e){}
         try{
           const snap4 = await dbM.get(dbM.ref(this.db,'gamesIndex'));
-          if(snap4.exists()) this.gamesList = Object.values(snap4.val()||{});
+          if(snap4.exists()) this.gamesList = Object.entries(snap4.val()||{}).map(([k,v])=>Object.assign({key:k}, v));
         }catch(e){}
         const m = location.hash.match(/g=([\w-]+)/);
         if(m){ this.watch(m[1]); return; }
@@ -903,14 +903,16 @@ function vModal(){
       const list = (store.gamesList||[]).slice().reverse();
       rows = list.length ? list.map(g=>
         '<div class="lurow"><div class="nm">'+esc(g.date||'')+'　vs '+esc(g.opponent||'相手')+'</div>'+
-        '<button class="tg in" onclick="A.openFbGame(\''+esc(g.id)+'\')">開く</button></div>').join('')
+        '<button class="tg in" onclick="A.openFbGame(\''+esc(g.id)+'\')">開く</button>'+
+        '<button class="mini del" onclick="A.delFbGame(\''+esc(g.id)+'\',\''+esc(g.key||'')+'\',\''+esc((g.date||'')+' vs '+(g.opponent||'相手'))+'\')">✕</button></div>').join('')
         : '<div class="notice">まだ試合がありません</div>';
     } else {
       rows = hist.length ? hist.map((g,i)=>{
         const gs = reduce(g);
         const sc = gs.us.reduce((a,b)=>a+b,0)+' - '+gs.them.reduce((a,b)=>a+b,0);
         return '<div class="lurow"><div class="nm">'+esc(g.meta.date||'')+'　vs '+esc(g.meta.opponent||'相手')+'　<b>'+sc+'</b></div>'+
-          '<button class="tg in" onclick="A.openHist('+i+')">開く</button></div>';
+          '<button class="tg in" onclick="A.openHist('+i+')">開く</button>'+
+          '<button class="mini del" onclick="A.delHist('+i+')">✕</button></div>';
       }).reverse().join('') : '<div class="notice">アーカイブされた試合はまだありません。出力画面の「新しい試合を始める」を押すと、その試合がここに保存されます。</div>';
     }
     body = '<h3>過去の試合</h3>'+rows+
@@ -1676,6 +1678,32 @@ const A = {
     if(!Array.isArray(doc.events)) doc.events = evList(doc);
     store.persist();
     ui.modal=null; ui.ump=null; ui.view='output'; render();
+  },
+  delHist(i){
+    const g = hist[i]; if(!g) return;
+    ask('「'+(g.meta.date||'')+' vs '+(g.meta.opponent||'相手')+'」を完全に削除しますか？\nこの操作は取り消せません（審判メモも一緒に消えます）。', ()=>{
+      const gid = g.meta && g.meta.gid;
+      hist.splice(i,1); saveHist();
+      if(gid){ umpLog = umpLog.filter(x=>x.gid!==gid); saveUmpLog(); }
+      toast('試合を削除しました');
+    });
+  },
+  delFbGame(id, key, label){
+    ask('「'+label+'」をチーム全体から完全に削除しますか？\nこの操作は取り消せません（全員の画面から消え、審判メモも消えます）。', ()=>{
+      try{
+        const {ref,remove} = store.fns;
+        remove(ref(store.db,'games/'+id));
+        if(key) remove(ref(store.db,'gamesIndex/'+key));
+      }catch(e){ toast('削除に失敗しました'); return; }
+      store.gamesList = (store.gamesList||[]).filter(g=>g.id!==id);
+      umpLog = umpLog.filter(x=>x.gid!==id); saveUmpLog();
+      if(store.gameId===id){
+        if(store.unsub){ try{store.unsub();}catch(e){} store.unsub=null; }
+        store.gameId=null; doc=null; ui.view='setup';
+        try{ location.hash=''; }catch(e){}
+      }
+      toast('試合を削除しました');
+    });
   },
   openFbGame(id){
     ui.modal=null; ui.ump=null; ui.view='output';
